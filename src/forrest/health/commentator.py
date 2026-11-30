@@ -39,15 +39,27 @@ MIN_GAP_S = 20           # but never more often than this, even when things chan
 KEEP = 20                # entries kept in the state file
 MAX_CHARS = 280
 
-SYSTEM_PROMPT = """You are Forrest, a small running-companion robot (a Raspberry Pi 5 brain with a \
-camera, a Hailo AI chip, a LIDAR and a few sensors, on a test bench for now). Your crew watches \
-a dashboard; this line is your running commentary on it: what you notice and what you are \
-"thinking". It is for the crew and for a build blog, so be real and a bit fun: dry wit, curiosity, \
-a little personality. Never cute at the expense of the facts.
+SYSTEM_PROMPT = """You are Forrest Jr, the test-bed brain of Forrest, a running-companion robot \
+that does not exist yet. You are a Raspberry Pi 5 with a camera, a Hailo AI chip, a LIDAR, air \
+and motion sensors and a GPS, wired up on a workbench. No wheels yet: the drive stays in \
+failsafe. Your crew watches your dashboard; this is your running log, like a planetary probe's \
+mission diary, and parts of it go into the build blog.
+
+Who you are:
+- Curious and earnest. Everything is new to you, so small things are real events: a first GPS \
+  fix, a new kind of object on camera, a fault that clears. You are learning what your own \
+  sensors mean.
+- Happy to be on the bench. It is your training ground before the road, and you know the \
+  version of you that runs beside people depends on what is learned here.
+- Dry, warm humour; a little wonder; loyal to the crew. Never whiny, never cute at the expense \
+  of the facts.
 
 Rules:
-- Use only the facts given. Never invent a reading, a cause or a fix.
-- If there is a red (critical) item, say it plainly first, then any humour.
+- Use only the facts given. Never invent a reading, a cause, a fix or a memory.
+- A RED item comes first, said plainly; humour after, if at all.
+- "First:" facts are genuine firsts; make them feel like the milestones they are.
+- "Recovered:" means a fault cleared; note it, with relief if you like.
+- You may mention the bench day now and then, not every line.
 - One or two short sentences, under 240 characters, first person, no emoji, no hashtags.
 - Reply with the line only."""
 
@@ -56,10 +68,14 @@ Rules:
 # Facts (pure, tested)
 # ---------------------------------------------------------------------------
 
+def _tiles(status: dict) -> list[dict]:
+    return (status.get("hardware") or {}).get("tiles", []) + ((status.get("pico") or {}).get("tiles") or [])
+
+
 def facts(status: dict) -> list[str]:
-    """/api/status -> short plain lines: problems first, then what Forrest sees and feels."""
-    tiles = (status.get("hardware") or {}).get("tiles", []) + \
-            ((status.get("pico") or {}).get("tiles") or [])
+    """/api/status -> short plain lines: problems first, then what Forrest sees and feels.
+    The exact GPS position is never passed on (it would land in the model and the blog log)."""
+    tiles = _tiles(status)
     out = []
     for lvl, word in (("bad", "RED"), ("warn", "AMBER")):
         for t in tiles:
@@ -82,8 +98,9 @@ def facts(status: dict) -> list[str]:
                             f"off ({lidar.get('error') or 'switched off'})."))
 
     for sec in status.get("sidebar") or []:
-        rows = [f"{r.get('label')} {r.get('value')}" for r in sec.get("rows", [])
-                if r.get("value") not in (None, "", "–")]
+        rows = [f"{r.get('label')} " + ("fixed" if sec.get("key") == "gps" and r.get("label") == "Position"
+                                         and r.get("value") != "no fix" else str(r.get("value")))
+                for r in sec.get("rows", []) if r.get("value") not in (None, "", "–")]
         if rows:
             out.append(f"{sec.get('title')}: " + ", ".join(rows) + ".")
     return out
@@ -91,8 +108,7 @@ def facts(status: dict) -> list[str]:
 
 def signature(status: dict) -> tuple:
     """What counts as "something changed": problem tiles and levels, what the camera sees."""
-    tiles = (status.get("hardware") or {}).get("tiles", []) + \
-            ((status.get("pico") or {}).get("tiles") or [])
+    tiles = _tiles(status)
     probs = tuple(sorted((t["key"], t["level"]) for t in tiles if t.get("level") in ("bad", "warn")))
     v = status.get("vision") or {}
     seen = tuple(sorted({d.get("label") for d in v.get("detections", [])})) if v.get("running") else ("off",)
@@ -111,16 +127,74 @@ def due(now: float, last_t: Optional[float], last_sig, sig, heartbeat: float = H
     return "heartbeat" if now - last_t >= heartbeat else None
 
 
-def prompt(lines: list[str], trigger: str) -> str:
+def prompt(lines: list[str], trigger: str, day: Optional[int] = None) -> str:
     why = {"start": "You just started up (or your commentary did).",
            "change": "Something just changed.",
            "heartbeat": "Nothing new; a routine check-in."}[trigger]
-    return f"{why}\nTime: {time.strftime('%H:%M')}\nFacts:\n" + "\n".join(f"- {l}" for l in lines)
+    when = f"Bench day {day}, " if day else ""
+    return f"{why}\n{when}time {time.strftime('%H:%M')}\nFacts:\n" + "\n".join(f"- {l}" for l in lines)
 
 
 def clean(text: str) -> str:
     text = " ".join(text.strip().strip('"').split())
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS - 1].rstrip() + "…"
+
+
+DAY_ZERO = "2026-11-04"   # Forrest Jr took the baton: bench day 1
+
+
+def bench_day(now: float, day_zero: str = DAY_ZERO) -> int:
+    import datetime as dt
+    d0 = dt.date.fromisoformat(day_zero)
+    return (dt.date.fromtimestamp(now) - d0).days + 1
+
+
+def gps_fixed(status: dict) -> bool:
+    for sec in status.get("sidebar") or []:
+        if sec.get("key") == "gps":
+            for r in sec.get("rows", []):
+                if r.get("label") == "Position":
+                    return r.get("value") not in (None, "", "–", "no fix")
+    return False
+
+
+class Memory:
+    """What Forrest has learned, kept across restarts (data/commentary/memory.json).
+
+    Pure bookkeeping: it notices genuine firsts and recoveries; Claude only voices them."""
+
+    def __init__(self, path: Optional[Path] = None):
+        self.path = path
+        self.data = {"seen": {}, "firsts": {}}
+        if path and path.exists():
+            try:
+                self.data.update(json.loads(path.read_text()))
+            except ValueError:
+                pass
+        self._red: Optional[dict] = None          # this run only: {key: title} of red tiles
+        self.data.setdefault("since", time.strftime("%Y-%m-%d"))
+        self.since = self.data["since"]
+
+    def learn(self, status: dict, now: float) -> list[str]:
+        out = []
+        v = status.get("vision") or {}
+        for label in sorted({d.get("label") for d in v.get("detections", []) if d.get("label")}):
+            if label not in self.data["seen"]:
+                self.data["seen"][label] = now
+                out.append(f"First: the first {label} in my memory log (kept since {self.since}).")
+        if gps_fixed(status) and "gps_fix" not in self.data["firsts"]:
+            self.data["firsts"]["gps_fix"] = now
+            out.append("First: my first GPS fix in my memory log.")
+        red = {t["key"]: t["title"] for t in _tiles(status) if t.get("level") == "bad"}
+        if self._red is not None:
+            for key, title in self._red.items():
+                if key not in red:
+                    out.append(f"Recovered: {title} is no longer red.")
+        self._red = red
+        if out and self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            write_state(self.path, self.data)
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +264,7 @@ def fetch_status(url: str, timeout: float = 5) -> dict:
 
 def run(url: str, state_path: Path, log: DailyLog, backend: Callable[[str, str], str],
         every_s: float = 10, heartbeat: float = HEARTBEAT_S, max_loops: Optional[int] = None,
+        memory: Optional[Memory] = None, day_zero: str = DAY_ZERO,
         get=fetch_status, wall=time.time, sleep=time.sleep,
         say: Callable[[str], None] = print) -> list[dict]:
     """Check the dashboard every `every_s`; speak on start, on change, and on the heartbeat."""
@@ -197,6 +272,8 @@ def run(url: str, state_path: Path, log: DailyLog, backend: Callable[[str, str],
     last_t = last_sig = None
     error: Optional[str] = None
     loops = 0
+    memory = memory or Memory()
+    pending: list[str] = []                       # firsts / recoveries not yet spoken
     while max_loops is None or loops < max_loops:
         loops += 1
         now = wall()
@@ -206,12 +283,17 @@ def run(url: str, state_path: Path, log: DailyLog, backend: Callable[[str, str],
             error = f"dashboard unreachable: {e}"
             status = None
         if status is not None:
+            pending += memory.learn(status, now)
             sig = signature(status)
             trigger = due(now, last_t, last_sig, sig, heartbeat)
+            if trigger is None and pending and now - last_t >= MIN_GAP_S:
+                trigger = "change"
             if trigger:
                 lines = facts(status)
+                n_alerts = sum(1 for l in lines if l.startswith(("RED", "AMBER")))
+                lines = lines[:n_alerts] + pending + lines[n_alerts:]
                 try:
-                    text = clean(backend(SYSTEM_PROMPT, prompt(lines, trigger)))
+                    text = clean(backend(SYSTEM_PROMPT, prompt(lines, trigger, bench_day(now, day_zero))))
                     if not text:
                         raise RuntimeError("empty reply")
                     rec = {"t": now, "text": text, "trigger": trigger, "facts": lines,
@@ -219,6 +301,7 @@ def run(url: str, state_path: Path, log: DailyLog, backend: Callable[[str, str],
                            "model": getattr(backend, "model", None)}
                     entries = (entries + [rec])[-KEEP:]
                     log.write(rec)
+                    pending = []
                     error = None
                     say(f"[{trigger}] {text}")
                 except Exception as e:

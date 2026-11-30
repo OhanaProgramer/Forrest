@@ -121,3 +121,46 @@ def test_run_speaks_on_start_and_change_and_survives_failures(tmp_path):
     cm.run("http://x", state, _Log(), broken, max_loops=1, get=down,
            wall=lambda: 0, sleep=lambda s: None, say=lambda s: None)
     assert "dashboard unreachable" in json.loads(state.read_text())["error"]
+
+
+def _gps(value):
+    return {"key": "gps", "title": "Position", "rows": [{"label": "Position", "value": value},
+                                                       {"label": "Satellites", "value": "7"}]}
+
+
+def test_exact_position_never_leaves_the_pi():
+    st = _status(); st["sidebar"].append(_gps("33.44838, -112.07404"))
+    lines = cm.facts(st)
+    assert "Position: Position fixed, Satellites 7." in lines
+    assert not any("33.448" in l for l in lines)
+
+
+def test_bench_day_counts_from_day_zero():
+    import datetime as dt
+    t = dt.datetime(2026, 11, 29, 18, 0).timestamp()
+    assert cm.bench_day(t) == 26
+    assert cm.bench_day(t, "2026-11-29") == 1
+
+
+def test_memory_learns_firsts_once_and_recoveries(tmp_path):
+    m = cm.Memory(tmp_path / "memory.json")
+    first = m.learn(_status(dets=("person",)), 1.0)
+    assert len(first) == 1 and first[0].startswith("First: the first person")
+    assert m.learn(_status(dets=("person",)), 2.0) == []           # not a first twice
+    st = _status(); st["sidebar"].append(_gps("33.4, -112.0"))
+    assert m.learn(st, 3.0) == ["First: my first GPS fix in my memory log."]
+    assert m.learn(_status(hailo="bad", dets=()), 4.0) == []
+    assert m.learn(_status(dets=()), 5.0) == ["Recovered: AI HAT is no longer red."]
+    again = cm.Memory(tmp_path / "memory.json")                      # survives a restart
+    assert "person" in again.data["seen"] and "gps_fix" in again.data["firsts"]
+
+
+def test_run_speaks_a_first_and_puts_it_after_alerts(tmp_path):
+    seen = []
+    statuses = iter([_status(dets=()), _status(dets=("dog",))])
+    times = iter([0, 400])
+    cm.run("http://x", tmp_path / "c.json", _Log(), lambda s, u: seen.append(u) or "ok",
+           max_loops=2, get=lambda url: next(statuses), wall=lambda: next(times),
+           sleep=lambda s: None, say=lambda s: None, memory=cm.Memory(tmp_path / "m.json"))
+    assert "Bench day" in seen[0]
+    assert "- First: the first dog" in seen[1].split("Facts:")[1].splitlines()[1]

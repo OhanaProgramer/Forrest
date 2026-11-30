@@ -374,7 +374,8 @@ def cmd_commentary_run(args) -> int:
     print(f"Forrest commentary ({args.backend}, {args.model}) from {url}. State: {state}  "
           f"Log: {args.log_dir}/commentary_YYYYMMDD.jsonl. Ctrl-C to stop.", flush=True)
     cm.run(url, state, DailyLog(Path(args.log_dir), prefix="commentary"), backend,
-           heartbeat=args.heartbeat, say=lambda line: print(line, flush=True))
+           heartbeat=args.heartbeat, memory=cm.Memory(Path(args.log_dir) / "memory.json"),
+           day_zero=args.day_zero, say=lambda line: print(line, flush=True))
     return 0
 
 
@@ -467,6 +468,7 @@ def main(argv=None) -> int:
     cr.add_argument("--url", help="dashboard (default: http://<tailscale ip>:8090)")
     cr.add_argument("--state", help="state file (default: $XDG_RUNTIME_DIR/forrest/commentary.json)")
     cr.add_argument("--log-dir", default="data/commentary")
+    cr.add_argument("--day-zero", default="2026-11-04", help="bench day 1 (Forrest Jr took the baton)")
     cr.set_defaults(func=cmd_commentary_run)
 
     args = p.parse_args(argv)
