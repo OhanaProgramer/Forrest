@@ -15,6 +15,18 @@ finished items are deleted from here.
 5. Who edits code: either machine may change this repo. Hardware drivers and
    bench runs are done on forrest-jr; say in the item which machine owns a change.
 
+## 2026-11-29 evening (forrest-jr): GPS added (first new component on shore power)
+- **Power:** official Pi 27 W supply on shore power: EXT5V 5.21 V, throttled=0x0, 37 C after boot.
+- **New: Adafruit Mini GPS PA1010D** (MT3333, GPS + GLONASS), on the STEMMA QT chain of the **sensor Pico W**
+  after BME688 + LIS3DH. I2C scan (I2C0 GP4/GP5): 0x10 GPS, 0x18 LIS3DH, 0x77 BME688.
+  Raw NMEA read OK (`$PMTK011,MTKGPS`, RMC/GGA/GSA/GSV at 1 Hz). Indoors, cold start: **no fix, 0 sats**.
+  Firmware driver + monitor + dashboard rows being added now (same session).
+- **Hailo-8 down this boot:** on PCIe at Gen 3, but `Refused to change power state from D3hot to D0`, dashboard
+  logs HAILO_DRIVER_OPERATION_FAILED. Needs a full power-off (not reboot); reseat the HAT if that fails.
+- LIDAR replugged ~17:29; dropped again when the sensor Pico W was reset for the scan (same xhci-hcd.1 issue as 11-23).
+- Mac to-do (Continuity): SYSTEMS.md bench log: PA1010D GPS on the sensor Pico W at 0x10, no fix indoors yet;
+  Hailo D3hot failure after the shore-power boot. Jacque to note the chain current with the GPS (~30 mA acquiring, datasheet).
+
 ## 2026-11-24 morning (forrest-jr): burn-in readout, first motion tests
 - **Labelled events** now kept in `data/sensors/labels.jsonl` (start, end, kind, what, source, seen;
   tracked with `git add -f`, the rest of data/ stays ignored). 3 entries so far, below.
