@@ -20,7 +20,11 @@ finished items are deleted from here.
 - **New: Adafruit Mini GPS PA1010D** (MT3333, GPS + GLONASS), on the STEMMA QT chain of the **sensor Pico W**
   after BME688 + LIS3DH. I2C scan (I2C0 GP4/GP5): 0x10 GPS, 0x18 LIS3DH, 0x77 BME688.
   Raw NMEA read OK (`$PMTK011,MTKGPS`, RMC/GGA/GSA/GSV at 1 Hz). Indoors, cold start: **no fix, 0 sats**.
-  Firmware driver + monitor + dashboard rows being added now (same session).
+  **Done 17:40, deployed:** `firmware/pico/sensors/pa1010d.py` (own driver: I2C line reassembly, '\n' padding
+  dropped, NMEA checksum, RMC + GGA only via PMTK314). Firmware "sensors 2" sends a `GPS` line every 1 s;
+  monitor logs GPS every 10 s + `GPS_FIX` at once on fix gained/lost; dashboard Position section live
+  (no fix / sats / altitude / km/h). 122 tests pass. **Untested on hardware: anything with a fix**
+  (parsing checked against NMEA reference sentences only). Next: outdoor / window test for the first fix.
 - **Hailo-8 down this boot:** on PCIe at Gen 3, but `Refused to change power state from D3hot to D0`, dashboard
   logs HAILO_DRIVER_OPERATION_FAILED. Needs a full power-off (not reboot); reseat the HAT if that fails.
 - LIDAR replugged ~17:29; dropped again when the sensor Pico W was reset for the scan (same xhci-hcd.1 issue as 11-23).

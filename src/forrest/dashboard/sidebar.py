@@ -4,10 +4,9 @@ Pure: takes what the sensors have reported (None = no sensor yet) and returns
 sections of rows for the page. Each row: label, value, detail, level
 (ok / warn / bad / na), the same levels as the tiles.
 
-Sensors as of 2026-11-23: BME688 (air) + LIS3DH (motion) on the sensor Pico W,
-read by `forrest-sensors` (forrest.dashboard.sensors turns its state into env /
-motion here). Planned:
-  * position: USB GPS (u-blox M8/M9) on the Pi
+Sensors as of 2026-11-29: BME688 (air) + LIS3DH (motion) + PA1010D (GPS) on the
+sensor Pico W, read by `forrest-sensors` (forrest.dashboard.sensors turns its state
+into env / motion / gps here). Planned:
   * battery voltage: divider into a Pico ADC pin, reported in the Pico's STAT
 When a driver exists, pass its reading in and the row fills itself in.
 """
@@ -28,13 +27,13 @@ def _none(label, why):
 def sidebar(env: Optional[dict] = None, gps: Optional[dict] = None,
             battery_v: Optional[float] = None, pico: Optional[dict] = None,
             motion: Optional[dict] = None, env_why: str = "no sensor yet",
-            motion_why: str = "no sensor yet") -> list[dict]:
+            motion_why: str = "no sensor yet", gps_why: str = "no sensor yet") -> list[dict]:
     """-> [{"key", "title", "rows": [...]}, ...] in display order.
 
     env:    {"temp_c", "humidity_pct", "pressure_hpa", "gas_ohm", "gas_low"}  (BME688)
     motion: {"face", "tilt_deg", "upside_down", "peak_g", "last_event"}       (LIS3DH)
-    env_why / motion_why: why there's no reading (shown instead of numbers)
-    gps:  {"lat", "lon", "sats", "fix", "speed_mps", "heading_deg"}   (later)
+    gps:    {"fix", "sats", "hdop", "lat", "lon", "alt_m", "kmh", "course_deg"} (PA1010D)
+    env_why / motion_why / gps_why: why there's no reading (shown instead of numbers)
     pico: the dashboard Pico panel (forrest.dashboard.pico.panel output)
     """
     out = []
@@ -76,16 +75,21 @@ def sidebar(env: Optional[dict] = None, gps: Optional[dict] = None,
     out.append({"key": "motion", "title": "Motion", "rows": rows})
 
     if gps is None:
-        rows = [_none("Position", "no GPS yet"), _none("Satellites", "no GPS yet"),
-                _none("Speed", "no GPS yet")]
+        rows = [_none("Position", gps_why), _none("Satellites", gps_why),
+                _none("Altitude", gps_why), _none("Speed", gps_why)]
+    elif not gps.get("fix"):
+        rows = [_row("Position", "no fix", "searching: needs open sky; a cold start takes 30 s to a few min", "warn"),
+                _row("Satellites", str(gps.get("sats", 0)), "used in the fix", "warn"),
+                _none("Altitude", "no fix"), _none("Speed", "no fix")]
     else:
-        fixed = bool(gps.get("fix"))
-        rows = [_row("Position", f"{gps['lat']:.5f}, {gps['lon']:.5f}" if fixed else "no fix",
-                     "", "ok" if fixed else "warn"),
-                _row("Satellites", str(gps.get("sats", 0)), "fix" if fixed else "searching",
-                     "ok" if fixed else "warn"),
-                _row("Speed", f"{gps.get('speed_mps', 0):.1f} m/s",
-                     f"heading {gps['heading_deg']:.0f}°" if gps.get("heading_deg") is not None else "")]
+        hdop = gps.get("hdop")
+        rows = [_row("Position", f"{gps['lat']:.5f}, {gps['lon']:.5f}"),
+                _row("Satellites", str(gps.get("sats", 0)),
+                     f"HDOP {hdop:.1f} (under 2 = good)" if hdop is not None else "",
+                     "warn" if hdop is not None and hdop > 5 else "ok"),
+                _row("Altitude", f"{gps['alt_m']:.0f} m" if gps.get("alt_m") is not None else "–"),
+                _row("Speed", f"{gps.get('kmh') or 0:.1f} km/h",
+                     f"heading {gps['course_deg']:.0f}°" if gps.get("course_deg") is not None else "")]
     out.append({"key": "gps", "title": "Position", "rows": rows})
 
     rows = [_none("Battery", "no sensor yet (Pico ADC, planned)") if battery_v is None

@@ -7,17 +7,20 @@ file and never opens the port. Same pattern as the LIDAR and drive Pico monitors
 The Pico pushes JSON lines (firmware/pico/sensors/main.py):
   READY  at boot              ENV  air, every 5 s (BME688)
   ACC    motion, every 1 s    EVT  FLIP / UPRIGHT / IMPACT, the moment it happens
-  ENV/ACC with "err": that sensor is missing or stopped answering
+  GPS    position, every 1 s (PA1010D; lat/lon/alt/kmh null without a fix)
+  ENV/ACC/GPS with "err": that sensor is missing or stopped answering
 
 State file (JSON, replaced atomically): $XDG_RUNTIME_DIR/forrest/sensors.json
   updated, link ("up" | "error" | "connecting"), since, error, fw
   env {t, rh, p, gas, gas_low, n, at} | null     env_err  text | null
   acc {x, y, z, tilt, face, peak, down, at} | null acc_err text | null
+  gps {fix, q, sats, hdop, lat, lon, alt, kmh, course, utc, date, at} | null   gps_err text | null
   events  the last few EVT (newest last), each with wall time "at"
 
 Log (JSON lines, one file per day: data/sensors/sensors_YYYYMMDD.jsonl; "t" is
-the wall time, so ENV's temperature is logged as temp_c): every ENV reading, an ACC sample every LOG_ACC_S, every EVT / READY / sensor error
-(each new error once), and link changes.
+the wall time, so ENV's temperature is logged as temp_c): every ENV reading, an ACC sample every LOG_ACC_S,
+a GPS sample every LOG_GPS_S and at once when the fix is gained or lost (GPS_FIX), every EVT / READY /
+sensor error (each new error once), and link changes.
 """
 
 from __future__ import annotations
@@ -33,6 +36,8 @@ from forrest.health.pico_monitor import DailyLog, write_state
 RETRY_S = 2.0
 PUBLISH_EVERY_S = 0.5
 LOG_ACC_S = 10.0
+LOG_GPS_S = 10.0
+KINDS = {"ENV": "env", "ACC": "acc", "GPS": "gps"}
 KEEP_EVENTS = 10
 
 
@@ -63,10 +68,10 @@ class SensorState:
     def __init__(self, wall: float):
         self.link, self.since, self.error = "connecting", wall, None
         self.fw = None
-        self.env = self.acc = None
-        self.env_err = self.acc_err = None
+        self.env = self.acc = self.gps = None
+        self.env_err = self.acc_err = self.gps_err = None
         self.events: list[dict] = []
-        self._last_acc_log = -1e18
+        self._last_log = {"ACC": -1e18, "GPS": -1e18}
 
     def apply(self, msg: dict, wall: float) -> list[dict]:
         k = msg.get("k")
@@ -74,9 +79,9 @@ class SensorState:
         if k == "READY":
             self.fw = msg.get("fw")
             out.append({"t": wall, "kind": "READY", "fw": self.fw})
-        elif k in ("ENV", "ACC"):
+        elif k in KINDS:
             err = msg.get("err")
-            attr = "env" if k == "ENV" else "acc"
+            attr = KINDS[k]
             if err is not None:
                 if getattr(self, attr + "_err") != err:
                     out.append({"t": wall, "kind": k + "_ERR", "text": err})
@@ -88,14 +93,18 @@ class SensorState:
                 if getattr(self, attr + "_err") is not None:
                     out.append({"t": wall, "kind": k + "_OK", "text": "sensor answering again"})
                 setattr(self, attr + "_err", None)
+                before = getattr(self, attr)
                 setattr(self, attr, reading)
+                if k == "GPS" and bool(reading.get("fix")) != bool(before and before.get("fix")):
+                    out.append({"t": wall, "kind": "GPS_FIX", "text": "fix" if reading.get("fix") else "no fix",
+                                "sats": reading.get("sats")})
                 if k == "ENV":
                     # the Pico calls temperature "t"; in the log "t" is the time, so it's temp_c there
                     out.append({"t": wall, "kind": "ENV", "temp_c": reading.get("t"),
                                 **{key: v for key, v in reading.items() if key not in ("at", "t")}})
-                elif wall - self._last_acc_log >= LOG_ACC_S:
-                    self._last_acc_log = wall
-                    out.append({"t": wall, "kind": "ACC", **{key: v for key, v in reading.items() if key != "at"}})
+                elif wall - self._last_log[k] >= (LOG_ACC_S if k == "ACC" else LOG_GPS_S):
+                    self._last_log[k] = wall
+                    out.append({"t": wall, "kind": k, **{key: v for key, v in reading.items() if key != "at"}})
         elif k == "EVT":
             ev = {"what": msg.get("what"), "v": msg.get("v"), "at": wall}
             self.events = (self.events + [ev])[-KEEP_EVENTS:]
@@ -110,13 +119,14 @@ class SensorState:
         if rec["from"] != link:
             self.since = wall
         if link != "up":
-            self.env = self.acc = None        # nothing current without the Pico
+            self.env = self.acc = self.gps = None        # nothing current without the Pico
         return [rec]
 
     def snapshot(self, wall: float) -> dict:
         return {"updated": wall, "link": self.link, "since": self.since, "error": self.error,
                 "fw": self.fw, "env": self.env, "env_err": self.env_err,
-                "acc": self.acc, "acc_err": self.acc_err, "events": self.events}
+                "acc": self.acc, "acc_err": self.acc_err, "gps": self.gps, "gps_err": self.gps_err,
+                "events": self.events}
 
 
 def open_sensor_pico(baud: int = 115200):
@@ -141,7 +151,8 @@ def run(state_path: Path, log: Optional[DailyLog], open_port: Callable = open_se
         for r in recs:
             if log is not None:
                 log.write(r)
-            if r["kind"] in ("LINK", "READY", "EVT", "ENV_ERR", "ACC_ERR", "ENV_OK", "ACC_OK"):
+            if r["kind"] in ("LINK", "READY", "EVT", "GPS_FIX", "ENV_ERR", "ACC_ERR", "GPS_ERR",
+                             "ENV_OK", "ACC_OK", "GPS_OK"):
                 say(f"{time.strftime('%H:%M:%S', time.localtime(r['t']))}  {r['kind']:8s} "
                     + " ".join(f"{k}={v}" for k, v in r.items() if k not in ("t", "kind")))
 

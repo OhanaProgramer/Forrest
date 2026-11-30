@@ -109,9 +109,10 @@ def make_handler(vision, history_dir: Optional[str] = None):
                 if any(t["key"] == "pico_sensors" for t in pico["tiles"]):   # board on USB: say what it reads
                     pico["tiles"] = [sens["tile"] if t["key"] == "pico_sensors" else t for t in pico["tiles"]]
                 body = {"hardware": monitor.read(), "limits": LIMITS, "pico": pico,
-                        # gps / battery pass None until their drivers exist
+                        # battery passes None until its driver exists
                         "sidebar": sidebar(pico=pico, env=sens["env"], env_why=sens["env_why"],
-                                           motion=sens["motion"], motion_why=sens["motion_why"]),
+                                           motion=sens["motion"], motion_why=sens["motion_why"],
+                                           gps=sens["gps"], gps_why=sens["gps_why"]),
                         "lidar": {k: v for k, v in lidar_now().items() if k != "bins"},
                         "groups": [{"key": k, "title": t, "question": q} for k, t, q in GROUPS],
                         "vision": vision.status() if vision else {"running": False,

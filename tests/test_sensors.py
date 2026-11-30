@@ -136,7 +136,7 @@ def _snap(**over):
          "env": {"t": 22.8, "rh": 40.7, "p": 831.3, "gas": 16500, "gas_low": False, "n": 9, "at": NOW - 2},
          "env_err": None,
          "acc": {"x": 0.0, "y": 0.0, "z": 1.0, "tilt": 1, "face": "up", "peak": 1.01, "down": False, "at": NOW - 0.5},
-         "acc_err": None, "events": []}
+         "acc_err": None, "gps": {"fix": False, "sats": 0, "at": NOW - 0.5}, "gps_err": None, "events": []}
     s.update(over)
     return s
 

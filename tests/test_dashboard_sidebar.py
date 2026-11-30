@@ -16,7 +16,7 @@ def test_no_sensors_are_placeholders():
     assert [x["key"] for x in s] == ["env", "motion", "gps", "robot"]
     env = rows(s, "env")
     assert env["Air temp"]["level"] == "na" and env["Air temp"]["detail"] == "no sensor yet"
-    assert rows(s, "gps")["Position"]["detail"] == "no GPS yet"
+    assert rows(s, "gps")["Position"]["detail"] == "no sensor yet"
     robot = rows(s, "robot")
     assert robot["Battery"]["level"] == "na"
     assert robot["Drive Pico"]["detail"] == "monitor not running"
@@ -25,12 +25,13 @@ def test_no_sensors_are_placeholders():
 def test_with_readings():
     s = sidebar(env={"temp_c": 18.44, "humidity_pct": 41.2, "pressure_hpa": 1012.6},
                 gps={"lat": 33.448377, "lon": -112.074037, "sats": 9, "fix": True,
-                     "speed_mps": 2.13, "heading_deg": 4},
+                     "hdop": 0.9, "alt_m": 1601.4, "kmh": 7.7, "course_deg": 4},
                 battery_v=11.8, pico=PICO_UP)
     assert rows(s, "env")["Air temp"]["value"] == "18.4 °C"
     gps = rows(s, "gps")
     assert gps["Position"]["value"] == "33.44838, -112.07404"
-    assert gps["Speed"]["detail"] == "heading 4°"
+    assert gps["Speed"]["value"] == "7.7 km/h" and gps["Speed"]["detail"] == "heading 4°"
+    assert gps["Altitude"]["value"] == "1601 m" and gps["Satellites"]["level"] == "ok"
     robot = rows(s, "robot")
     assert robot["Battery"]["value"] == "11.80 V"
     assert robot["Drive Pico"]["value"] == "up" and robot["Drive"]["value"] == "failsafe"

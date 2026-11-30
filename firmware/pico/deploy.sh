@@ -17,7 +17,7 @@ CONNECT=(connect "$PORT")
 
 # modules first, main.py last, so the board never boots a main.py whose imports are missing
 if [[ $BOARD == drive ]]; then FILES=(comm.py heartbeat.py protocol.py main.py)
-else FILES=(bme688.py lis3dh.py main.py); fi
+else FILES=(bme688.py lis3dh.py pa1010d.py main.py); fi
 # The sensor monitor holds the sensor Pico's port: pause it for the copy, then resume.
 RESUME=""
 if [[ $BOARD == sensors ]] && systemctl --user is-active --quiet forrest-sensors 2>/dev/null; then
