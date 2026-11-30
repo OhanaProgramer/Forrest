@@ -15,6 +15,17 @@ finished items are deleted from here.
 5. Who edits code: either machine may change this repo. Hardware drivers and
    bench runs are done on forrest-jr; say in the item which machine owns a change.
 
+## Next (2026-11-30 morning, Jacque + forrest-jr): full-system battery run
+- Pack: 12.8 V LiFePO4 6000 mAh 76.8 Wh, DC5521 out, built-in BMS cuts ~9 V (flat 12-13 V curve, so
+  no voltage warning; Pi loses power abruptly). Pack + buck + Pi already proven together (compute only).
+- Run: full charge; ATORCH meter between pack and buck; boot on battery; all services on (camera+Hailo,
+  LIDAR on, sensor Pico W + GPS, drive Pico, commentary). Note start time + ATORCH W at ~5 min.
+  Run to BMS cutoff (once only). Last line of data/history/history_20261130.jsonl = time of death.
+- After: recharge, boot on shore power; Jacque gives start time + final ATORCH Wh. forrest-jr: runtime,
+  average W, usable Wh vs 76.8; set a time limit (~80 %) for later runs; update docs/BENCH.md B2 (still
+  describes the 3S LiPo + alarm). Estimate: 10-13 W -> 5-7 h.
+- Later, no new parts: timed clean shutdown; POWER_OFF_ON_HALT=1 (needs sudo).
+
 ## 2026-11-29 late evening (forrest-jr): Hailo back, dashboard alert gap fixed, Forrest commentary
 - **Hailo-8 OK after Jacque reseated the HAT:** identify OK (fw 4.23.0), yolov8s 30 fps, 28-41 C, no D3hot.
   Boot log still has ~80 `find_vma` WARNINGs from hailo_pci (driver vs kernel lock check; inference unaffected).
