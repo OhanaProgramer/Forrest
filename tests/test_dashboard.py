@@ -107,7 +107,8 @@ def test_tiles_flag_problems():
     assert tiles["cpu_temp"]["detail"] == "at throttle limit"
     assert tiles["power"]["value"] == "seen since boot"
     assert tiles["power"]["level"] == "warn"
-    assert tiles["hailo"]["level"] == "na"
+    assert tiles["hailo"]["level"] == "bad"          # critical part: missing is red, not grey
+    assert tiles["hailo"]["value"] == "no answer"
     assert tiles["tailscale"]["level"] == "na"
 
 
@@ -214,3 +215,17 @@ def test_lidar_power_switch(monkeypatch):
         assert post(b'{"on": true}') == (200, {"on": True, "service": "active"})
     finally:
         httpd.shutdown()
+
+
+def test_hailo_tile_follows_the_camera_loop():
+    ok = {"running": True, "fps": 29.9, "frames": 900, "error": None}
+    t = {x["key"]: x for x in st.tiles(_raw(), ok)}["hailo"]
+    assert t["level"] == "ok" and t["detail"] == "Hailo-8 · 30 fps"
+    failed = {"running": False, "fps": 0.0, "frames": 0,
+              "error": "HailoRTStatusException: HAILO_DRIVER_OPERATION_FAILED"}
+    t = {x["key"]: x for x in st.tiles(_raw(), failed)}["hailo"]
+    assert t["level"] == "bad" and t["value"] == "failed"
+    stopped = {"running": False, "fps": 0.0, "frames": 10, "error": None}
+    assert {x["key"]: x for x in st.tiles(_raw(), stopped)}["hailo"]["level"] == "bad"
+    slow = {"running": True, "fps": 2.0, "frames": 50, "error": None}
+    assert {x["key"]: x for x in st.tiles(_raw(), slow)}["hailo"]["level"] == "warn"

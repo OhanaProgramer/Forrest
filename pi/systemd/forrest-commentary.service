@@ -1,0 +1,27 @@
+# Forrest's running commentary as a systemd *user* service. Reads the dashboard's
+# /api/status, asks Claude (local Claude Code CLI by default) to say it in Forrest's
+# voice, writes $XDG_RUNTIME_DIR/forrest/commentary.json for forrest-dash and a daily
+# log in data/commentary/ (blog material). Never an alert source.
+# Install: pi/systemd/install-commentary.sh
+# Switch to the API later: add --backend api to ExecStart (needs `pip install anthropic`
+# in the venv and an API key or `ant auth login` profile).
+[Unit]
+Description=Forrest commentary (forrest commentary run: Claude in Forrest's voice)
+After=forrest-dash.service
+
+[Service]
+WorkingDirectory=%h/Projects/02_builds/forrest
+Environment=PYTHONUNBUFFERED=1
+# Login for the headless `claude -p`: a long-lived token from `claude setup-token`, kept
+# out of the repo in ~/.config/forrest/commentary.env (chmod 600) as
+#   CLAUDE_CODE_OAUTH_TOKEN=...
+# (or ANTHROPIC_API_KEY=... for --backend api). Optional: without it the CLI's own login is used.
+EnvironmentFile=-%h/.config/forrest/commentary.env
+# the claude CLI lives in ~/.local/bin
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/Projects/02_builds/forrest/.venv/bin/forrest commentary run
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

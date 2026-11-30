@@ -363,6 +363,21 @@ def cmd_sensors_monitor(args) -> int:
     return 0
 
 
+def cmd_commentary_run(args) -> int:
+    from forrest.dashboard.server import tailscale_ip
+    from forrest.health import commentator as cm
+    from forrest.health.pico_monitor import DailyLog
+
+    url = args.url or f"http://{tailscale_ip() or '127.0.0.1'}:8090"
+    backend = cm.LocalClaude(args.model) if args.backend == "local" else cm.ApiClaude(args.model)
+    state = Path(args.state) if args.state else cm.default_state_path()
+    print(f"Forrest commentary ({args.backend}, {args.model}) from {url}. State: {state}  "
+          f"Log: {args.log_dir}/commentary_YYYYMMDD.jsonl. Ctrl-C to stop.", flush=True)
+    cm.run(url, state, DailyLog(Path(args.log_dir), prefix="commentary"), backend,
+           heartbeat=args.heartbeat, say=lambda line: print(line, flush=True))
+    return 0
+
+
 # ---------------------------------------------------------------------------
 
 def main(argv=None) -> int:
@@ -441,6 +456,18 @@ def main(argv=None) -> int:
     sm_.add_argument("--state", help="state file (default: $XDG_RUNTIME_DIR/forrest/sensors.json)")
     sm_.add_argument("--log-dir", default="data/sensors")
     sm_.set_defaults(func=cmd_sensors_monitor)
+
+    com = sub.add_parser("commentary", help="Forrest's running commentary (Claude) for the dashboard + blog")
+    csub = com.add_subparsers(dest="commentary_cmd", required=True)
+    cr = csub.add_parser("run", help="watch the dashboard; speak on start, on change, and every --heartbeat s")
+    cr.add_argument("--backend", choices=["local", "api"], default="local",
+                    help="local = Claude Code CLI on this Pi; api = Anthropic API (pip install anthropic)")
+    cr.add_argument("--model", default="claude-opus-5-5")
+    cr.add_argument("--heartbeat", type=float, default=300, help="seconds between routine lines")
+    cr.add_argument("--url", help="dashboard (default: http://<tailscale ip>:8090)")
+    cr.add_argument("--state", help="state file (default: $XDG_RUNTIME_DIR/forrest/commentary.json)")
+    cr.add_argument("--log-dir", default="data/commentary")
+    cr.set_defaults(func=cmd_commentary_run)
 
     args = p.parse_args(argv)
     try:

@@ -379,9 +379,34 @@ TILE_GROUP = {"cpu_temp": "thermal", "hailo": "thermal", "fan": "thermal",
               "tailscale": "network"}   # any other key is a network interface
 
 
-def tiles(raw: dict) -> list[dict]:
+VISION_MIN_FPS = 5   # below this the detector is too slow to be useful
+
+
+def hailo_view(temp: Optional[float], vision: Optional[dict]) -> tuple[str, str, str]:
+    """AI HAT tile -> (value, detail, level).
+
+    The Hailo-8 is a critical part: a chip that does not answer, or a camera loop
+    that has failed, is red, never "no data". (2026-11-29: the HAT failed with
+    D3hot -> D0 and HAILO_DRIVER_OPERATION_FAILED, and the old tile only went grey.)"""
+    if vision is not None and vision.get("error"):
+        return "failed", vision["error"][:120], "bad"
+    if vision is not None and not vision.get("running"):
+        return "stopped", "camera loop not running", "bad"
+    if temp is None:
+        return "no answer", "Hailo-8 not responding (reseat / full power-off)", "bad"
+    lvl = level("hailo_temp", temp)
+    if vision is None:
+        return f"{temp:.1f} °C", "Hailo-8 chip · camera off", lvl
+    fps = vision.get("fps") or 0.0
+    if fps < VISION_MIN_FPS and vision.get("frames", 0) > 0:
+        return f"{fps:.1f} fps", f"inference slow · {temp:.1f} °C", worst(lvl, "warn")
+    return f"{temp:.1f} °C", f"Hailo-8 · {fps:.0f} fps", lvl
+
+
+def tiles(raw: dict, vision: Optional[dict] = None) -> list[dict]:
     """Raw readings -> the strip: title, main value, detail line, level, group.
 
+    `vision` is the camera loop's status(), or None when the camera is off by choice.
     Returned in group order (GROUPS); within a group, in the order built below."""
     def tile(key, title, value, detail, lvl):
         return {"key": key, "title": title, "value": value, "detail": detail, "level": lvl,
@@ -400,9 +425,7 @@ def tiles(raw: dict) -> list[dict]:
                      else "at throttle limit" if ct is not None else ""),
                     level("cpu_temp", ct)))
 
-    h = raw["hailo_temp_c"]
-    out.append(tile("hailo", "AI HAT", f"{h:.1f} °C" if h is not None else "–",
-                    "Hailo-8 chip", level("hailo_temp", h)))
+    out.append(tile("hailo", "AI HAT", *hailo_view(raw["hailo_temp_c"], vision)))
 
     p = raw["power"]
     v = p["input_v"]

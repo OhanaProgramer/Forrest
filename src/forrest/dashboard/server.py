@@ -30,8 +30,8 @@ from forrest.dashboard import lidar as lidar_panel
 from forrest.dashboard import pico as pico_panel
 from forrest.dashboard import sensors as sensors_panel
 from forrest.dashboard.sidebar import sidebar
-from forrest.dashboard.status import GROUPS, LIMITS, Monitor
-from forrest.health import lidar_monitor, sensor_monitor
+from forrest.dashboard.status import GROUPS, LIMITS, Monitor, tiles
+from forrest.health import commentator, lidar_monitor, sensor_monitor
 
 LIDAR_UNIT = "forrest-lidar"
 
@@ -71,6 +71,7 @@ def make_handler(vision, history_dir: Optional[str] = None):
     lidar_state = lidar_monitor.default_state_path()
 
     sensors_state = sensor_monitor.default_state_path()
+    commentary_state = commentator.default_state_path()
     svc = {"state": lidar_service(), "t": time.monotonic()}
 
     def lidar_svc() -> str:
@@ -108,14 +109,19 @@ def make_handler(vision, history_dir: Optional[str] = None):
                 sens = sensors_panel.panel(pico_panel.read_state(sensors_state), time.time())
                 if any(t["key"] == "pico_sensors" for t in pico["tiles"]):   # board on USB: say what it reads
                     pico["tiles"] = [sens["tile"] if t["key"] == "pico_sensors" else t for t in pico["tiles"]]
-                body = {"hardware": monitor.read(), "limits": LIMITS, "pico": pico,
+                vis = vision.status() if vision else None
+                hw = monitor.read()
+                hw = {**hw, "tiles": tiles(hw["raw"], vis)}   # AI HAT tile needs the camera loop
+                body = {"hardware": hw, "limits": LIMITS, "pico": pico,
                         # battery passes None until its driver exists
                         "sidebar": sidebar(pico=pico, env=sens["env"], env_why=sens["env_why"],
                                            motion=sens["motion"], motion_why=sens["motion_why"],
                                            gps=sens["gps"], gps_why=sens["gps_why"]),
                         "lidar": {k: v for k, v in lidar_now().items() if k != "bins"},
                         "groups": [{"key": k, "title": t, "question": q} for k, t, q in GROUPS],
-                        "vision": vision.status() if vision else {"running": False,
+                        # Forrest's commentary: read-only, never an alert source
+                        "commentary": pico_panel.read_state(commentary_state),
+                        "vision": vis if vis else {"running": False,
                                                                   "error": "camera off (start with --camera)"}}
                 self._send(200, json.dumps(body).encode(), "application/json")
             elif path == "/api/lidar":

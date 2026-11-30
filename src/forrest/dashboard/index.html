@@ -158,15 +158,24 @@
   .srow.na .sv { color:var(--muted); font-weight:400; }
   .srow .sx { grid-column:2 / 4; font-size:11.5px; color:var(--muted); }
 
-  .views { position:relative; display:grid; grid-template-columns:1fr 1fr; gap:12px;
-           min-height:max(460px, calc(100vh - 120px)); align-items:stretch; }
+  /* ops views are card-sized (the box hugs the radar / image), left-aligned; room to the
+     right stays free for more operational panes */
+  .views { position:relative; display:grid; grid-template-columns:repeat(2, minmax(0, 380px)); gap:12px;
+           justify-content:start; align-items:start; }
+  .views:has(> .drawer:not([hidden])) { min-height:max(460px, calc(100vh - 120px)); }   /* room for Health */
+  /* Forrest's commentary: full width under radar + camera; flavour, never an alert */
+  #say-view { grid-column:1 / -1; }
+  #say-now { margin:8px 0 4px; font-size:16px; line-height:1.4; }
+  #say-now.stale { color:var(--muted); }
+  #say-log { list-style:none; margin:0; padding:0; font-size:12.5px; color:var(--ink-2); }
+  #say-log li { padding:2px 0; } #say-log time { color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; }
   .view { background:var(--surface); border-radius:10px; box-shadow:0 0 0 1px var(--ring);
           padding:10px 12px; display:flex; flex-direction:column; min-width:0; }
   .vh { display:flex; align-items:baseline; gap:10px; }
   .vh h2 { margin:0; font-size:15px; font-weight:600; }
   .vh span { color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums; }
-  .vbody { position:relative; flex:1; display:grid; place-items:center; margin-top:8px; min-height:280px; }
-  #radar { width:100%; max-width:460px; aspect-ratio:1; display:block; }
+  .vbody { position:relative; display:grid; place-items:center; margin-top:8px; }
+  #radar { width:100%; max-width:356px; aspect-ratio:1; display:block; }
   #radar .ring { fill:none; stroke:var(--grid); }
   #radar .axis { stroke:var(--axis); stroke-dasharray:2 3; }
   #radar .bot { fill:var(--s1); }
@@ -258,6 +267,12 @@
       </div>
       <div class="vmsg" id="cam-msg"></div>
     </div>
+  </section>
+
+  <section class="view" id="say-view" aria-live="polite">
+    <div class="vh"><h2>Forrest says</h2><span id="say-sub">commentary by Claude · flavour, not an alert</span></div>
+    <p id="say-now">waiting for Forrest…</p>
+    <ul id="say-log"></ul>
   </section>
 
   <div class="drawer" id="drawer" hidden>
@@ -938,6 +953,21 @@ async function loadHistory() {
   for (const k of Object.keys(h)) if (Array.isArray(h[k])) hist[k] = hist[k].concat(h[k]).slice(-keep);
 }
 
+function renderCommentary(c) {
+  const now = $("say-now"), log = $("say-log"), sub = $("say-sub");
+  const esc = x => String(x).replace(/[<>&]/g, "");
+  const entries = (c && c.entries) || [];
+  if (!c) { now.textContent = "Commentary off (forrest-commentary not running)."; now.className = "stale"; log.innerHTML = ""; return; }
+  const last = entries[0];
+  const stale = !last || (Date.now() / 1000 - last.t) > 2.5 * (c.heartbeat_s || 300);
+  now.textContent = last ? last.text : "waiting for Forrest…";
+  now.className = stale ? "stale" : "";
+  sub.textContent = `commentary by Claude (${c.backend}${last && last.model ? ", " + last.model : ""}) · flavour, not an alert` +
+                    (c.ok ? "" : ` · offline: ${c.error}`);
+  log.innerHTML = entries.slice(1, 5).map(e =>
+    `<li><time>${clock(e.t)}</time>${esc(e.text)}</li>`).join("");
+}
+
 async function tick() {
   try {
     const [sr] = await Promise.all([fetch("/api/status", { cache: "no-store" }), loadHistory()]);
@@ -958,6 +988,7 @@ async function tick() {
     if (!s.lidar || !s.lidar.running) renderRadar(s.lidar);   // live points come from radarTick
     renderLidarPower(s.lidar && s.lidar.service);
     renderCamera(s.vision);
+    renderCommentary(s.commentary);
     if (!$("history-wrap").hidden) drawCharts();
     const L = limits;
     $("footer").textContent = `Read-only · tailnet only · limits — CPU temp: caution ${L.cpu_temp?.[0]} °C, throttle ${L.cpu_temp?.[1]} °C · ` +
