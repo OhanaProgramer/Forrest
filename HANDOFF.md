@@ -15,6 +15,27 @@ finished items are deleted from here.
 5. Who edits code: either machine may change this repo. Hardware drivers and
    bench runs are done on forrest-jr; say in the item which machine owns a change.
 
+## 2026-11-29 late evening (forrest-jr): Hailo back, dashboard alert gap fixed, Forrest commentary
+- **Hailo-8 OK after Jacque reseated the HAT:** identify OK (fw 4.23.0), yolov8s 30 fps, 28-41 C, no D3hot.
+  Boot log still has ~80 `find_vma` WARNINGs from hailo_pci (driver vs kernel lock check; inference unaffected).
+- **Dashboard didn't alert on the dead HAT (critical):** the AI HAT tile only showed chip temp; no answer ->
+  grey "no data", and the lights count "no data" as fine. **Fixed:** tile now follows the camera loop: error,
+  stopped or chip silent = red; < 5 fps = amber. Tested with fakes only; not yet seen red on real hardware.
+- **New: Forrest commentary** (`forrest commentary run`, service forrest-commentary, `pi/systemd/install-commentary.sh`).
+  Code turns /api/status into facts; Claude says them in Forrest's voice ("Forrest says" pane, labelled
+  not-an-alert). Speaks on start, on change, else every 5 min. Log with facts in `data/commentary/` (blog).
+  Backend: local Claude Code CLI (`claude -p`, Opus 5.5) with a `claude setup-token` token in
+  `~/.config/forrest/commentary.env` (Jacque, 11-29, ~1 yr; not in git). `--backend api` written, not yet run.
+  First live line 18:40, correct against the readings.
+- **Ops layout:** radar + camera now card-sized (380 px columns), commentary under them, right side free.
+- **Agreed design, not built yet:** ops vs diagnostics pages (glass-cockpit: ops = radar/camera/nav +
+  status lights [SYS PWR SENS AI DRV NET ENV], always lit, no dark cockpit); one page per system; readings
+  tagged by system + critical/caution/info; master caution/warning that latches until acknowledged + caution
+  bar linking to the page. Phone push for criticals: channel still Jacque's call.
+- Mac to-do (Continuity): DECISIONS: ops/diagnostics split + critical tagging + master caution (above);
+  commentary via local Claude now, API when operational, never an alert source. SYSTEMS.md bench log:
+  Hailo reseat fixed D3hot; dashboard miss and fix. PARKING_LOT: phone alert channel; blog from commentary log.
+
 ## 2026-11-29 evening (forrest-jr): GPS added (first new component on shore power)
 - **Power:** official Pi 27 W supply on shore power: EXT5V 5.21 V, throttled=0x0, 37 C after boot.
 - **New: Adafruit Mini GPS PA1010D** (MT3333, GPS + GLONASS), on the STEMMA QT chain of the **sensor Pico W**
@@ -25,7 +46,7 @@ finished items are deleted from here.
   monitor logs GPS every 10 s + `GPS_FIX` at once on fix gained/lost; dashboard Position section live
   (no fix / sats / altitude / km/h). 122 tests pass. **Untested on hardware: anything with a fix**
   (parsing checked against NMEA reference sentences only). Next: outdoor / window test for the first fix.
-- **Hailo-8 down this boot:** on PCIe at Gen 3, but `Refused to change power state from D3hot to D0`, dashboard
+- **Hailo-8 down this boot** (fixed later: reseat, see above): on PCIe at Gen 3, but `Refused to change power state from D3hot to D0`, dashboard
   logs HAILO_DRIVER_OPERATION_FAILED. Needs a full power-off (not reboot); reseat the HAT if that fails.
 - LIDAR replugged ~17:29; dropped again when the sensor Pico W was reset for the scan (same xhci-hcd.1 issue as 11-23).
 - Mac to-do (Continuity): SYSTEMS.md bench log: PA1010D GPS on the sensor Pico W at 0x10, no fix indoors yet;
